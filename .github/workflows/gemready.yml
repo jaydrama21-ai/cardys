@@ -1,0 +1,29 @@
+# Runs GemReady's tests (including the security tests) and a dependency audit
+# on every pull request and push to main. Merge only when it's green.
+name: GemReady
+on:
+  pull_request:
+    paths: ["gemready/**", ".github/workflows/gemready.yml"]
+  push:
+    branches: [main]
+    paths: ["gemready/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: gemready } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install numpy
+      - run: cd backend && npm ci
+      - run: npm test
+      - name: Dependency audit (fails on high/critical)
+        run: cd backend && npm audit --omit=dev --audit-level=high
+      - name: No secrets in the tree
+        run: |
+          ! git -C .. ls-files | grep -E '(^|/)\.env($|\.)|\.pem$|\.p8$|\.key$' | grep -v '\.env\.example$'

@@ -8,7 +8,7 @@ export const VERSION = "1.0.0";
 
 export class Offline extends Error {}
 
-async function call(path, { method = "GET", body, auth = false } = {}) {
+async function call(path, { method = "GET", body, auth = false, retried = false } = {}) {
   const headers = { "content-type": "application/json" };
   if (auth) {
     const token = await ensureToken();
@@ -21,6 +21,11 @@ async function call(path, { method = "GET", body, auth = false } = {}) {
     throw new Offline("offline");
   }
   const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && auth && !retried) {
+    // Stored sign-in no longer exists (data deleted or server reset): get a new one once.
+    saveSettings({ token: null });
+    return call(path, { method, body, auth, retried: true });
+  }
   if (!r.ok) {
     const e = new Error(data.error || `Request failed (${r.status})`);
     e.status = r.status;
@@ -69,7 +74,7 @@ export const api = {
   accuracy: () => call("/accuracy"),
   turnaround: () => call("/turnaround"),
   psaCert: (cert) => call(`/psa-cert/${encodeURIComponent(cert)}`),
-  slabResult: (r) => call("/slab-results", { method: "POST", body: r }),
+  slabResult: (r) => call("/slab-results", { method: "POST", body: r, auth: true }),
   feedback: (f) => call("/feedback", { method: "POST", body: { ...f, version: VERSION } }),
   helpful: (screen, yes) => call("/helpful", { method: "POST", body: { screen, yes } }),
   training: (t) => call("/training", { method: "POST", body: t, auth: true }),

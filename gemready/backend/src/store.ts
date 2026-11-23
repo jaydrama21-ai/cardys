@@ -22,6 +22,7 @@ export type SlabResult = {
   sentOn: string | null; returnedOn: string | null; // YYYY-MM-DD
   soldFor: number | null;
   modelVersion: string | null;
+  certVerified?: boolean;    // PSA cert lookup matched the grade
 };
 export type Feedback = { day: string; kind: string; text: string; screen: string; version: string };
 export type Helpful = { day: string; screen: string; yes: boolean };
@@ -46,6 +47,10 @@ export interface Store {
   addHelpful(h: Helpful): Promise<void>;
   addTraining(t: TrainingRow): Promise<void>;
   counts(): Promise<Record<string, number>>;
+  /** Count one more slab result for this user today; returns today's total. Rows are deleted with the user. */
+  bumpDailyQuota(userId: string, day: string): Promise<number>;
+  /** Record a hashed cert number; false if it was already added (stops the same slab being added twice). */
+  claimCert(certHash: string, day: string): Promise<boolean>;
 }
 
 export const today = () => new Date().toISOString().slice(0, 10);
@@ -56,6 +61,7 @@ const bearer = (h?: string) => (h && h.startsWith("Bearer ") ? h.slice(7) : h ||
 type FileShape = {
   users: AnonUser[]; alerts: Alert[]; slabResults: SlabResult[];
   feedback: Feedback[]; helpful: Helpful[]; training: TrainingRow[];
+  quota?: Record<string, number>; certs?: Record<string, string>;
 };
 
 export class FileStore implements Store {
@@ -86,6 +92,7 @@ export class FileStore implements Store {
   async deleteUser(id: string) {
     this.d.users = this.d.users.filter((u) => u.id !== id);
     this.d.alerts = this.d.alerts.filter((a) => a.userId !== id);
+    for (const k of Object.keys(this.d.quota ?? {})) if (k.startsWith(id + "|")) delete this.d.quota![k];
     this.save();
   }
   async putAlert(a: Alert) {
@@ -107,7 +114,20 @@ export class FileStore implements Store {
   async addHelpful(h: Helpful) { this.d.helpful.push(h); this.save(); }
   async addTraining(t: TrainingRow) { this.d.training.push(t); this.save(); }
   async counts() {
-    return Object.fromEntries(Object.entries(this.d).map(([k, v]) => [k, (v as unknown[]).length]));
+    return Object.fromEntries(Object.entries(this.d).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, (v as unknown[]).length]));
+  }
+  async bumpDailyQuota(userId: string, day: string) {
+    const q = (this.d.quota ??= {});
+    for (const k of Object.keys(q)) if (!k.endsWith("|" + day)) delete q[k]; // keep today only
+    const k = `${userId}|${day}`;
+    q[k] = (q[k] ?? 0) + 1; this.save();
+    return q[k];
+  }
+  async claimCert(h: string, day: string) {
+    const c = (this.d.certs ??= {});
+    if (c[h]) return false;
+    c[h] = day; this.save();
+    return true;
   }
 }
 
@@ -125,6 +145,8 @@ export class PgStore implements Store {
       create table if not exists gr_feedback (id bigserial primary key, day date not null, kind text, text text, screen text, version text);
       create table if not exists gr_helpful (id bigserial primary key, day date not null, screen text, yes boolean);
       create table if not exists gr_training (id bigserial primary key, day date not null, file text, grader text, grade text, side text, slot text);
+      create table if not exists gr_quota (user_id text not null references gr_users(id) on delete cascade, day date not null, n int not null default 0, primary key (user_id, day));
+      create table if not exists gr_certs (hash text primary key, day date not null);
     `);
   }
   private q(sql: string, args: unknown[] = []) { return this.pool.query(sql, args); }
@@ -165,6 +187,16 @@ export class PgStore implements Store {
       out[t] = Number((await this.q(`select count(*)::int as n from ${t}`)).rows[0].n);
     }
     return out;
+  }
+  async bumpDailyQuota(userId: string, day: string) {
+    await this.q("delete from gr_quota where day < $1", [day]);
+    const r = await this.q(`insert into gr_quota (user_id, day, n) values ($1, $2, 1)
+      on conflict (user_id, day) do update set n = gr_quota.n + 1 returning n`, [userId, day]);
+    return Number(r.rows[0].n);
+  }
+  async claimCert(h: string, day: string) {
+    const r = await this.q("insert into gr_certs (hash, day) values ($1, $2) on conflict do nothing returning hash", [h, day]);
+    return r.rowCount === 1;
   }
 }
 

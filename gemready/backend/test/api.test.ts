@@ -24,6 +24,7 @@ before(async () => {
 });
 after(() => server.close());
 
+const jpegOf = (body: Buffer) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), body, Buffer.from([0xff, 0xd9])]);
 const j = async (path: string, init: RequestInit = {}) => {
   const r = await fetch(base + path, { ...init, headers: { "content-type": "application/json", ...(init.headers || {}) } });
   return { status: r.status, body: await r.json() };
@@ -87,16 +88,16 @@ test("under-13 accounts can't set alerts or upload photos", async () => {
   const a = await j("/anon", { method: "POST", body: JSON.stringify({ under13: true }) });
   const auth = { authorization: `Bearer ${a.body.token}` };
   assert.equal((await j("/alerts/pre-espeon-ex-sir", { method: "PUT", headers: auth })).status, 403);
-  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(2000, 1)]).toString("base64");
+  const jpeg = jpegOf(Buffer.alloc(2000, 1)).toString("base64");
   assert.equal((await j("/training", { method: "POST", headers: auth, body: JSON.stringify({ image: jpeg, grader: "PSA", grade: "9" }) })).status, 403);
 });
 
 test("training upload accepts a clean JPEG crop and rejects EXIF", async () => {
   const a = await j("/anon", { method: "POST", body: JSON.stringify({ under13: false }) });
   const auth = { authorization: `Bearer ${a.body.token}` };
-  const clean = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(2000, 1)]).toString("base64");
+  const clean = jpegOf(Buffer.alloc(2000, 1)).toString("base64");
   assert.equal((await j("/training", { method: "POST", headers: auth, body: JSON.stringify({ image: clean, grader: "PSA", grade: "9", side: "front", slot: "full" }) })).status, 200);
-  const exif = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.from("Exif"), Buffer.alloc(2000, 1)]).toString("base64");
+  const exif = jpegOf(Buffer.concat([Buffer.from("Exif"), Buffer.alloc(2000, 1)])).toString("base64");
   assert.equal((await j("/training", { method: "POST", headers: auth, body: JSON.stringify({ image: exif, grader: "PSA", grade: "9" }) })).status, 400);
 });
 
@@ -105,13 +106,12 @@ test("slab results store no user link and validate grades", async () => {
   assert.equal(bad.status, 400);
   const ok = await j("/slab-results", {
     method: "POST",
-    headers: { authorization: "Bearer whatever" },
     body: JSON.stringify({ grader: "PSA", grade: "9", estimate: { mostLikely: "9", centeringCap: "10" }, sentOn: "2026-10-01", returnedOn: "2026-10-30", email: "me@x.com" }),
   });
   assert.equal(ok.status, 200);
   const saved = JSON.parse(readFileSync(storePath, "utf8")).slabResults.at(-1);
   assert.equal(saved.email, undefined);
-  assert.deepEqual(Object.keys(saved).sort(), ["cardId", "day", "estimate", "features", "grade", "grader", "holo", "modelVersion", "returnedOn", "sentOn", "soldFor", "tier"].sort());
+  assert.deepEqual(Object.keys(saved).sort(), ["cardId", "day", "estimate", "features", "grade", "grader", "holo", "modelVersion", "returnedOn", "sentOn", "soldFor", "tier", "certVerified"].sort());
 });
 
 test("accuracy waits for 30 results, then reports within-one and misses", async () => {
@@ -136,4 +136,73 @@ test("PriceCharting cents map onto each grader's ladder", () => {
   assert.equal(c.BGS["10"].value, 4000);
   assert.equal(c.CGC["10"].value, 999);
   assert.equal(c.PSA["10"].sales, null);
+});
+
+// ---------------------------------------------------------------- security
+test("security headers: CSP, no framing, no inline scripts", async () => {
+  const r = await fetch(base + "/health");
+  const csp = r.headers.get("content-security-policy") ?? "";
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.match(csp, /object-src 'none'/);
+  assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
+  assert.equal(r.headers.get("x-frame-options"), "DENY");
+  assert.equal(r.headers.get("x-powered-by"), null);
+});
+
+test("CORS: the app's native shell is allowed, other websites are not", async () => {
+  const evil = await fetch(base + "/health", { headers: { origin: "https://evil.example" } });
+  assert.equal(evil.headers.get("access-control-allow-origin"), null);
+  const app = await fetch(base + "/health", { headers: { origin: "capacitor://localhost" } });
+  assert.equal(app.headers.get("access-control-allow-origin"), "capacitor://localhost");
+});
+
+test("admin export: wrong or missing token looks like a missing page", async () => {
+  process.env.ADMIN_TOKEN = "a".repeat(40);
+  assert.equal((await j("/admin/slab-results")).status, 404);
+  assert.equal((await j("/admin/slab-results", { headers: { authorization: "Bearer " + "b".repeat(40) } })).status, 404);
+  assert.equal((await j("/admin/slab-results", { headers: { authorization: "Bearer " + "a".repeat(40) } })).status, 200);
+  delete process.env.ADMIN_TOKEN;
+});
+
+test("push: only real browser push services are accepted (no aiming the server at internal URLs)", async () => {
+  const a = await j("/anon", { method: "POST", body: JSON.stringify({}) });
+  const auth = { authorization: `Bearer ${a.body.token}` };
+  const keys = { p256dh: "x", auth: "y" };
+  for (const endpoint of ["https://169.254.169.254/latest/meta-data", "https://localhost/x", "http://fcm.googleapis.com/x", "https://fcm.googleapis.com.evil.example/x", "https://fcm.googleapis.com:8443/x"]) {
+    assert.equal((await j("/push", { method: "POST", headers: auth, body: JSON.stringify({ subscription: { endpoint, keys } }) })).status, 400, endpoint);
+  }
+  assert.equal((await j("/push", { method: "POST", headers: auth, body: JSON.stringify({ subscription: { endpoint: "https://web.push.apple.com/abc", keys } }) })).status, 200);
+});
+
+test("training upload rejects files that aren't complete JPEGs", async () => {
+  const a = await j("/anon", { method: "POST", body: JSON.stringify({}) });
+  const auth = { authorization: `Bearer ${a.body.token}` };
+  const html = Buffer.from("<script>alert(1)</script>".padEnd(2000, " ")).toString("base64");
+  const truncated = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(2000, 1)]).toString("base64");
+  for (const image of [html, truncated]) assert.equal((await j("/training", { method: "POST", headers: auth, body: JSON.stringify({ image, grader: "PSA", grade: "9" }) })).status, 400);
+});
+
+test("slab results: one cert can't be added twice, and a sign-in is capped per day", async () => {
+  const a = await j("/anon", { method: "POST", body: JSON.stringify({}) });
+  const auth = { authorization: `Bearer ${a.body.token}` };
+  const post = (body: object) => j("/slab-results", { method: "POST", headers: auth, body: JSON.stringify({ grader: "PSA", grade: "10", ...body }) });
+  assert.equal((await post({ cert: "12345678" })).status, 200);
+  assert.equal((await post({ cert: "12345678" })).status, 409);
+  assert.equal((await post({ cert: "12' OR 1=1;--" })).status, 400);
+  let last = 0;
+  for (let i = 0; i < 30; i++) last = (await post({})).status;
+  assert.equal(last, 429); // 30 per sign-in per day
+  assert.equal((await j("/slab-results", { method: "POST", headers: { authorization: "Bearer made-up" }, body: JSON.stringify({ grader: "PSA", grade: "10" }) })).status, 401);
+  const saved = JSON.parse(readFileSync(storePath, "utf8"));
+  assert.ok(Object.keys(saved.certs).every((k) => /^[0-9a-f]{64}$/.test(k) && !k.includes("12345678")));
+});
+
+test("rate limits use the real IP: a faked X-Forwarded-For doesn't reset them", async () => {
+  // Behind the host's load balancer the real IP is the LAST X-Forwarded-For entry;
+  // anything a caller writes in front of it is ignored.
+  let last = 0;
+  for (let i = 0; i < 7; i++) {
+    last = (await j("/slab-results", { method: "POST", headers: { "x-forwarded-for": `10.0.0.${i}, 203.0.113.7` }, body: JSON.stringify({ grader: "PSA", grade: "9" }) })).status;
+  }
+  assert.equal(last, 429); // 5 a day without a sign-in
 });

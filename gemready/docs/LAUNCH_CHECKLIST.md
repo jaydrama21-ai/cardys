@@ -35,7 +35,7 @@ with owners and status is the GemReady Launch Checklist artifact.
 - ⬜ Render → New Blueprint → `gemready/render.yaml`; set secrets; generate VAPID keys (`npx web-push generate-vapid-keys`)
 - ⬜ Check `/api/health` shows `mode: live` and thousands of cards
 - ⬜ Point your domain at it (HTTPS is required for the camera on phones)
-- ⬜ Set the API host for the iOS build in `web/index.html`
+- ⬜ Set the API host for the iOS build in `web/js/config.js`; set `ALLOWED_ORIGINS` only if another website must call the API
 
 ## Real-world testing (You — most important)
 

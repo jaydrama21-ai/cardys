@@ -16,10 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="app.css">
-<script>
-  // Capacitor / native builds point at the hosted API; the web build is same-origin.
-  window.GEMREADY_API = window.GEMREADY_API || (location.protocol === "capacitor:" || location.hostname === "localhost" && location.port === "" ? "https://api.gemready.app" : "");
-</script>
+<script src="js/config.js"></script>
 </head>
 <body>
 <main id="app" aria-live="polite"><div class="screen pad"><p class="muted">Loading…</p></div></main>

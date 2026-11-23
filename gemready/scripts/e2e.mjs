@@ -31,7 +31,7 @@ const click = async (sel) => {
   }
   await page.locator(sel).first().click();
 };
-const waitHash = (re) => page.waitForFunction((r) => new RegExp(r).test(location.hash), re.source, { timeout: 30000 });
+const waitHash = async (re) => { for (let t = Date.now(); Date.now() - t < 30000; await page.waitForTimeout(100)) if (re.test(new URL(page.url()).hash)) return; throw new Error("timed out waiting for " + re); };
 
 await page.goto(BASE + "/");
 await waitHash(/#\/age/); await shot("age");

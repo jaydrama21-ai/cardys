@@ -1,8 +1,8 @@
 // Offline shell + push. Bump VERSION whenever app files change.
-const VERSION = "gemready-1.0.0";
+const VERSION = "gemready-1.0.1";
 const SHELL = [
   "./", "index.html", "app.css", "manifest.webmanifest",
-  "js/main.js", "js/router.js", "js/ui.js", "js/state.js", "js/api.js", "js/capture.js", "js/push.js", "js/theme.js",
+  "js/config.js", "js/main.js", "js/router.js", "js/ui.js", "js/state.js", "js/api.js", "js/capture.js", "js/push.js", "js/theme.js",
   "js/screens/scan.js", "js/screens/estimate.js", "js/screens/outcomes.js", "js/screens/collection.js", "js/screens/settings.js", "js/screens/onboarding.js",
   "shared/analysis.js", "shared/grading.js", "shared/outcomes.js", "shared/model.js",
   "icons/icon-192.png", "icons/icon-512.png", "legal/privacy.html", "legal/terms.html", "legal/licenses.html",

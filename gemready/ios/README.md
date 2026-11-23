@@ -24,7 +24,7 @@ Then in Xcode:
    - `NSPhotoLibraryUsageDescription` = "Pick photos of a card to check its condition."
 3. Drag `ios/PrivacyInfo.xcprivacy` into the App target.
 4. App icon: drag `ios/AppIcon-1024.png` into Assets → AppIcon (single size).
-5. Set the API host: in `web/index.html` the Capacitor build uses
+5. Set the API host: in `web/js/config.js` the Capacitor build uses
    `https://api.gemready.app` — change it to your deployed backend.
 6. Product → Archive → Distribute → App Store Connect.
 

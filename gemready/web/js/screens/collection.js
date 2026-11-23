@@ -227,6 +227,7 @@ export async function slabScreen({ id }) {
               grader, grade, tier, cardId: scan.card.id, holo: !!scan.estimate?.holo,
               estimate: scan.estimate?.grader === grader ? { mostLikely: scan.estimate.mostLikely, probs: scan.estimate.probs, centeringCap: scan.estimate.centeringCap } : null,
               features: scan.estimate?.features ?? null, sentOn, returnedOn, soldFor, modelVersion: m.enabled ? m.version : null,
+              cert: el.querySelector("#cert").value.replace(/\D/g, "") || null,
             });
           } catch (err) {
             if (err instanceof Offline) return toast("You're offline. Try saving again when you're back online.");

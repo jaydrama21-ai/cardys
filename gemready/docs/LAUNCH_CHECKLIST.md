@@ -13,7 +13,8 @@ with owners and status is the GemReady Launch Checklist artifact.
 - ✅ Model pipeline + launch gate (odds stay off until it passes)
 - ✅ SwiftUI native starter (uncompiled) + Capacitor config + privacy manifest + icons
 - ✅ Draft Terms of Use and Privacy Policy, App Store kit, Render deploy blueprint
-- ✅ Tests: 24 shared, 10 API, 4 model gate; end-to-end click-through of every screen (odds off, odds on, offline)
+- ✅ Security hardening: real-IP rate limits, slab-result caps + cert dedupe, CORS allowlist, CSP, push allowlist, upload checks
+- ✅ Tests: 24 shared, 17 API (7 security), 4 model gate; end-to-end click-through of every screen (odds off, odds on, offline)
 
 ## Business & legal — start now (You)
 

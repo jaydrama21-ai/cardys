@@ -18,6 +18,8 @@ const DEFAULTS = {
   appearance: "system",
   shippingIn: 0,
   token: null,
+  attestKeyId: null, // App Attest key (iPhone app only)
+  attestFor: null,
   helpfulCount: 0,
   helpfulLastDay: null,
   outcomesLeaves: 0,

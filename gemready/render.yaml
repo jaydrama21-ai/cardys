@@ -15,6 +15,8 @@ services:
       mountPath: /var/data
       sizeGB: 5
     envVars:
+      - key: NODE_VERSION
+        value: "24"
       - key: DATA_MODE
         value: live
       - key: CATALOG_SET_LIMIT
@@ -37,6 +39,12 @@ services:
         sync: false
       - key: ADMIN_TOKEN
         generateValue: true
+      - key: CERT_SALT            # hashes cert numbers so they can't be read back
+        generateValue: true
+      - key: APPLE_TEAM_ID        # App Attest: your 10-character Apple team ID
+        sync: false
+      - key: APP_BUNDLE_ID        # App Attest: e.g. app.gemready.ios
+        sync: false
 databases:
   - name: gemready-db
     plan: basic-256mb

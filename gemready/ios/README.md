@@ -26,7 +26,17 @@ Then in Xcode:
 4. App icon: drag `ios/AppIcon-1024.png` into Assets → AppIcon (single size).
 5. Set the API host: in `web/js/config.js` the Capacitor build uses
    `https://api.gemready.app` — change it to your deployed backend.
-6. Product → Archive → Distribute → App Store Connect.
+6. **App Attest** (proves requests come from a genuine copy of the app on a
+   real iPhone, so nobody can script fake slab results):
+   - drag `ios/plugins/AppAttestPlugin.swift` and `GemReadyViewController.swift`
+     into the App target;
+   - Signing & Capabilities → **+ Capability → App Attest** (environment: production);
+   - Main.storyboard → Bridge View Controller → Custom Class → `GemReadyViewController`;
+   - on the server set `APPLE_TEAM_ID` and `APP_BUNDLE_ID`. Once the app is the
+     main way people add slabs, set `SLAB_REQUIRE_ATTEST=1` so only verified
+     copies can add them. For TestFlight/dev builds against a test server, set
+     `APP_ATTEST_DEV=1` there (never in production).
+7. Product → Archive → Distribute → App Store Connect.
 
 **Push notifications in the wrapped app:** iOS doesn't deliver Web Push inside
 a WKWebView. Price alerts need `@capacitor/push-notifications` + an APNs key

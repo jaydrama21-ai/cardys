@@ -13,6 +13,7 @@ import { matchCatalog, hintsFromText } from "./catalog/match.js";
 import { compsFor, pricesUpdatedAt } from "./prices.js";
 import { accuracyStats, turnaroundStats } from "./accuracy.js";
 import { psaCert } from "./integrations.js";
+import { attestConfig, newChallenge, useChallenge, verifyKey, checkAssertion } from "./attest.js";
 import { type Store, today } from "./store.js";
 // Shared with the app — one copy of the money math.
 import { pickTier, outcomeRows, verdict, worthItAt, gradingCost, ebayFee, round2 } from "../../shared/outcomes.js";
@@ -79,13 +80,14 @@ function allowedOrigins() {
   return new Set([...NATIVE_ORIGINS, ...String(process.env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)]);
 }
 
-// Content Security Policy for the web app: scripts only from us (plus the
-// on-device text reader's CDN), no inline scripts, no framing.
+// Content Security Policy for the web app: every script is ours (the text
+// reader is self-hosted in web/vendor), no inline scripts, no framing.
+// 'wasm-unsafe-eval' only lets the text reader's WebAssembly compile.
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval' blob:",
-  "worker-src 'self' blob:",
-  "connect-src 'self' https://cdn.jsdelivr.net https://tessdata.projectnaptha.com",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "worker-src 'self'",
+  "connect-src 'self'",
   "img-src 'self' data: blob: https://images.pokemontcg.io",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src https://fonts.gstatic.com",
@@ -104,7 +106,8 @@ export function createApp(store: Store) {
   const origins = allowedOrigins();
   app.use(cors({ origin: (origin, cb) => cb(null, !origin || origins.has(origin)) }));
   app.use(compression());
-  app.use(express.json({ limit: "3mb" }));
+  // Keep the exact bytes of each JSON body: App Attest signatures cover them.
+  app.use(express.json({ limit: "3mb", verify: (req, _res, buf) => { (req as any).rawBody = buf; } }));
   app.use((req, res, next) => {
     res.set("X-Content-Type-Options", "nosniff");
     res.set("Referrer-Policy", "no-referrer");
@@ -135,6 +138,7 @@ export function createApp(store: Store) {
       pushPublicKey: process.env.VAPID_PUBLIC_KEY || null,
       psaCertLookup: !!process.env.PSA_API_TOKEN,
       sampleData: (process.env.DATA_MODE || "mock") === "mock",
+      appAttest: !!attestConfig(),
     });
   });
   api.get("/model/manifest", (_req, res) => res.json(loadManifest()));
@@ -211,6 +215,30 @@ export function createApp(store: Store) {
     if (!u) { res.status(401).json({ error: "Not signed in" }); return null; }
     return u;
   };
+  // ---- App Attest (iPhone app only) ----
+  api.get("/attest/challenge", writes, (_req, res) => {
+    if (!attestConfig()) return res.status(404).json({ error: "Not found" });
+    res.json({ challenge: newChallenge() });
+  });
+  api.post("/attest/register", writes, async (req, res) => {
+    const u = await auth(req, res); if (!u) return;
+    const { keyId, attestation, challenge } = req.body ?? {};
+    if (!attestConfig()) return res.status(404).json({ error: "Not found" });
+    if (typeof keyId !== "string" || keyId.length > 200 || typeof attestation !== "string" || attestation.length > 20_000) return res.status(400).json({ error: "Bad attestation" });
+    if (!useChallenge(challenge)) return res.status(400).json({ error: "Challenge expired. Try again." });
+    const key = verifyKey(keyId, attestation, challenge);
+    if (!key) return res.status(400).json({ error: "This copy of the app couldn't be verified." });
+    await store.setAttest(u.id, key);
+    res.json({ ok: true });
+  });
+  /** True when the request is signed by this user's registered App Attest key (and bumps the counter). */
+  async function isAttested(req: express.Request, u: any) {
+    const count = checkAssertion(u?.attest, req.headers["x-app-assertion"], (req as any).rawBody ?? Buffer.alloc(0));
+    if (count == null) return false;
+    await store.setAttest(u.id, { ...u.attest, signCount: count });
+    return true;
+  }
+
   api.get("/me", async (req, res) => {
     const u = await auth(req, res); if (!u) return;
     res.json({ under13: u.under13, alerts: (await store.alertsFor(u.id)).length, push: !!u.push });
@@ -272,6 +300,10 @@ export function createApp(store: Store) {
     if (b.cert != null && b.cert !== "" && !/^\d{6,12}$/.test(cert)) return res.status(400).json({ error: "Cert numbers are 6–12 digits." });
     const u = (req as any).gr_user;
     if (u && (await store.bumpDailyQuota(u.id, today())) > SLAB_DAILY) return res.status(429).json({ error: "That's a lot of slabs for one day — add the rest tomorrow." });
+    // When the app is the only way in (SLAB_REQUIRE_ATTEST=1), results must
+    // come from a genuine copy of the iPhone app.
+    const attested = u ? await isAttested(req, u) : false;
+    if (process.env.SLAB_REQUIRE_ATTEST === "1" && !attested) return res.status(403).json({ error: "Add slab results from the GemReady app." });
     let certVerified = false;
     if (cert) {
       const h = createHash("sha256").update(`${process.env.CERT_SALT || "gemready"}:${grader}:${cert}`).digest("hex");
@@ -300,6 +332,7 @@ export function createApp(store: Store) {
       soldFor: Number(b.soldFor) > 0 ? round2(Number(b.soldFor)) : null,
       modelVersion: b.modelVersion ? clip(b.modelVersion, 20) : null,
       certVerified,
+      attested,
     });
     res.json({ ok: true });
   });

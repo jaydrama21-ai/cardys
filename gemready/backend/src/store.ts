@@ -11,7 +11,7 @@ import { randomBytes, createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
 
-export type AnonUser = { id: string; tokenHash: string; createdDay: string; under13: boolean; push: any | null };
+export type AnonUser = { id: string; tokenHash: string; createdDay: string; under13: boolean; push: any | null; attest?: { keyId: string; publicKey: string; signCount: number } | null };
 export type Alert = { userId: string; cardId: string; base: number; lastNotifiedDay: string | null };
 export type SlabResult = {
   day: string;              // YYYY-MM-DD the result was saved
@@ -23,6 +23,7 @@ export type SlabResult = {
   soldFor: number | null;
   modelVersion: string | null;
   certVerified?: boolean;    // PSA cert lookup matched the grade
+  attested?: boolean;        // sent by a genuine copy of the iPhone app (App Attest)
 };
 export type Feedback = { day: string; kind: string; text: string; screen: string; version: string };
 export type Helpful = { day: string; screen: string; yes: boolean };
@@ -34,6 +35,7 @@ export interface Store {
   userForToken(token: string | undefined): Promise<AnonUser | null>;
   setUnder13(id: string, under13: boolean): Promise<void>;
   setPush(id: string, sub: any | null): Promise<void>;
+  setAttest(id: string, key: AnonUser["attest"]): Promise<void>;
   deleteUser(id: string): Promise<void>;
   putAlert(a: Alert): Promise<void>;
   deleteAlert(userId: string, cardId: string): Promise<void>;
@@ -89,6 +91,7 @@ export class FileStore implements Store {
   }
   async setUnder13(id: string, v: boolean) { const u = this.d.users.find((x) => x.id === id); if (u) { u.under13 = v; this.save(); } }
   async setPush(id: string, sub: any) { const u = this.d.users.find((x) => x.id === id); if (u) { u.push = sub; this.save(); } }
+  async setAttest(id: string, key: AnonUser["attest"]) { const u = this.d.users.find((x) => x.id === id); if (u) { u.attest = key; this.save(); } }
   async deleteUser(id: string) {
     this.d.users = this.d.users.filter((u) => u.id !== id);
     this.d.alerts = this.d.alerts.filter((a) => a.userId !== id);
@@ -147,10 +150,11 @@ export class PgStore implements Store {
       create table if not exists gr_training (id bigserial primary key, day date not null, file text, grader text, grade text, side text, slot text);
       create table if not exists gr_quota (user_id text not null references gr_users(id) on delete cascade, day date not null, n int not null default 0, primary key (user_id, day));
       create table if not exists gr_certs (hash text primary key, day date not null);
+      alter table gr_users add column if not exists attest jsonb;
     `);
   }
   private q(sql: string, args: unknown[] = []) { return this.pool.query(sql, args); }
-  private mapUser = (r: any): AnonUser => ({ id: r.id, tokenHash: r.token_hash, createdDay: String(r.created_day).slice(0, 10), under13: r.under13, push: r.push });
+  private mapUser = (r: any): AnonUser => ({ id: r.id, tokenHash: r.token_hash, createdDay: String(r.created_day).slice(0, 10), under13: r.under13, push: r.push, attest: r.attest ?? null });
   async createAnon(under13: boolean) {
     const token = randomBytes(24).toString("base64url");
     const user: AnonUser = { id: randomBytes(9).toString("hex"), tokenHash: hash(token), createdDay: today(), under13, push: null };
@@ -164,6 +168,7 @@ export class PgStore implements Store {
   }
   async setUnder13(id: string, v: boolean) { await this.q("update gr_users set under13 = $2 where id = $1", [id, v]); }
   async setPush(id: string, sub: any) { await this.q("update gr_users set push = $2 where id = $1", [id, sub]); }
+  async setAttest(id: string, key: AnonUser["attest"]) { await this.q("update gr_users set attest = $2 where id = $1", [id, key]); }
   async deleteUser(id: string) { await this.q("delete from gr_users where id = $1", [id]); }
   async putAlert(a: Alert) {
     await this.q(`insert into gr_alerts (user_id, card_id, base, last_notified_day) values ($1,$2,$3,$4)

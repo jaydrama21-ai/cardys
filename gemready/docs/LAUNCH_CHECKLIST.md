@@ -13,13 +13,14 @@ with owners and status is the GemReady Launch Checklist artifact.
 - ✅ Model pipeline + launch gate (odds stay off until it passes)
 - ✅ SwiftUI native starter (uncompiled) + Capacitor config + privacy manifest + icons
 - ✅ Draft Terms of Use and Privacy Policy, App Store kit, Render deploy blueprint
-- ✅ Security hardening: real-IP rate limits, slab-result caps + cert dedupe, CORS allowlist, CSP, push allowlist, upload checks
-- ✅ Tests: 24 shared, 17 API (7 security), 4 model gate; end-to-end click-through of every screen (odds off, odds on, offline)
+- ✅ Security hardening: real-IP rate limits, slab-result caps + cert dedupe, CORS allowlist, strict CSP, push allowlist, upload checks, self-hosted text reader, App Attest (iPhone), Dependabot + CI (see `docs/SECURITY.md`)
+- ✅ Tests: 24 shared, 18 API (8 security), 4 model gate; end-to-end click-through of every screen (odds off, odds on, offline)
 
 ## Business & legal — start now (You)
 
 - ⬜ Trademark search "GemReady" (USPTO classes 9 and 42) and App Store search; buy the domain
 - ⬜ Form an LLC, get an EIN
+- ⬜ **Lock down accounts** (`docs/SECURITY.md`): 2FA everywhere, make the GitHub repo private, protect `main`, domain lock
 - ⬜ Apple Developer Program as an organization ($99/yr; needs a D-U-N-S number, allow 1–2 weeks)
 - ⬜ Lawyer review of `web/legal/terms.html` and `privacy.html` — liability cap, arbitration, under-13 handling, training-photo license
 - ⬜ Fill every [bracket] in the legal pages (company, address, email, hosting provider, retention)

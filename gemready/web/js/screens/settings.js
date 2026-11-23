@@ -91,7 +91,7 @@ export async function deleteScreen() {
           try { await api.deleteMe(); }
           catch (e) { if (e instanceof Offline) return toast("You're offline. Connect so we can delete your sign-in too."); }
         }
-        await disablePush();
+        await disablePush({ local: true }); // the server copy went with the sign-in
         await wipeEverything();
         try { sessionStorage.clear(); } catch { /* ignore */ }
         go("#/age");

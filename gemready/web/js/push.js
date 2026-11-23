@@ -24,11 +24,11 @@ export async function enablePush() {
   }
 }
 
-export async function disablePush() {
+export async function disablePush({ local = false } = {}) {
   try {
     const reg = await navigator.serviceWorker?.ready;
     const sub = await reg?.pushManager?.getSubscription();
     await sub?.unsubscribe();
-    await api.setPush(null);
+    if (!local) await api.setPush(null);
   } catch { /* ignore */ }
 }

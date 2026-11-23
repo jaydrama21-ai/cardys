@@ -4,6 +4,7 @@
 Input: anonymous slab results exported from the backend
     curl -H "Authorization: Bearer $ADMIN_TOKEN" https://API/api/admin/slab-results > slabs.json
     python3 train.py slabs.json            # writes manifest.json next to this file
+    python3 train.py slabs.json --trusted-only   # only cert-verified or App-Attested results
 
 Each result carries `features` (shared/model.js FEATURE_NAMES order, computed on
 the phone at scan time) and the real `grade` the slab came back with.
@@ -169,7 +170,15 @@ def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print(__doc__)
         return 2
+    trusted_only = "--trusted-only" in argv
+    argv = [a for a in argv if a != "--trusted-only"]
     results = json.loads(Path(argv[1]).read_text())
+    if trusted_only:
+        # Only results we can stand behind: a matching PSA cert, or sent from a
+        # genuine copy of the iPhone app. Guards the model against fake slabs.
+        before = len(results)
+        results = [r for r in results if r.get("certVerified") or r.get("attested")]
+        print(f"--trusted-only: {len(results)} of {before} results kept")
     manifest = build_manifest(results)
     out = Path(argv[2]) if len(argv) > 2 else Path(__file__).with_name("manifest.json")
     out.write_text(json.dumps(manifest, ensure_ascii=False, indent=2))

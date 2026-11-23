@@ -135,17 +135,25 @@ export async function cardCrop(photoId, bounds, scale = 1) {
 
 // ---------------------------------------------------------------- OCR
 // Reads the card name (top band) and collector number (bottom band) on the
-// phone. Tesseract loads on first use only.
+// phone. Tesseract loads on first use only, from our own copy in
+// web/vendor/tesseract (no third-party CDN: nothing outside our app can swap
+// the code that runs, and it works offline inside the iOS app).
 let tesseract = null;
+const VENDOR = new URL("../vendor/tesseract/", import.meta.url).href;
 async function loadTesseract() {
   if (tesseract) return tesseract;
   await new Promise((resolve, reject) => {
     const s = document.createElement("script");
-    s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+    s.src = VENDOR + "tesseract.min.js";
     s.onload = resolve; s.onerror = reject;
     document.head.appendChild(s);
   });
-  tesseract = await window.Tesseract.createWorker("eng");
+  tesseract = await window.Tesseract.createWorker("eng", 1, {
+    workerPath: VENDOR + "worker.min.js",
+    corePath: VENDOR + "core",
+    langPath: VENDOR + "lang",
+    workerBlobURL: false,
+  });
   return tesseract;
 }
 

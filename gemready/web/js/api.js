@@ -2,29 +2,38 @@
 // window.GEMREADY_API (see capacitor.config.json / index.html).
 
 import { settings, saveSettings } from "./state.js";
+import { ensureAttested, signBody } from "./attest.js";
 
 const BASE = (window.GEMREADY_API || "") + "/api";
 export const VERSION = "1.0.0";
 
 export class Offline extends Error {}
 
-async function call(path, { method = "GET", body, auth = false, retried = false } = {}) {
+async function call(path, { method = "GET", body, auth = false, sign = false, renew = false, retried = false } = {}) {
   const headers = { "content-type": "application/json" };
+  const payload = body ? JSON.stringify(body) : undefined;
   if (auth) {
     const token = await ensureToken();
     if (token) headers.authorization = `Bearer ${token}`;
+    // iPhone app: sign the exact body so the server knows it's a genuine copy.
+    if (token && sign && payload) {
+      const keyId = await ensureAttested({ base: BASE, token, enabled: !!(await config()).appAttest });
+      const assertion = await signBody(keyId, payload);
+      if (assertion) headers["x-app-assertion"] = assertion;
+    }
   }
   let r;
   try {
-    r = await fetch(BASE + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    r = await fetch(BASE + path, { method, headers, body: payload });
   } catch {
     throw new Offline("offline");
   }
   const data = await r.json().catch(() => ({}));
-  if (r.status === 401 && auth && !retried) {
+  if (r.status === 401 && auth && renew && !retried) {
     // Stored sign-in no longer exists (data deleted or server reset): get a new one once.
     saveSettings({ token: null });
-    return call(path, { method, body, auth, retried: true });
+    saveSettings({ attestKeyId: null, attestFor: null });
+    return call(path, { method, body, auth, sign, renew, retried: true });
   }
   if (!r.ok) {
     const e = new Error(data.error || `Request failed (${r.status})`);
@@ -74,7 +83,7 @@ export const api = {
   accuracy: () => call("/accuracy"),
   turnaround: () => call("/turnaround"),
   psaCert: (cert) => call(`/psa-cert/${encodeURIComponent(cert)}`),
-  slabResult: (r) => call("/slab-results", { method: "POST", body: r, auth: true }),
+  slabResult: (r) => call("/slab-results", { method: "POST", body: r, auth: true, sign: true, renew: true }),
   feedback: (f) => call("/feedback", { method: "POST", body: { ...f, version: VERSION } }),
   helpful: (screen, yes) => call("/helpful", { method: "POST", body: { screen, yes } }),
   training: (t) => call("/training", { method: "POST", body: t, auth: true }),

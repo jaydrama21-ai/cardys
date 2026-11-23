@@ -111,7 +111,7 @@ test("slab results store no user link and validate grades", async () => {
   assert.equal(ok.status, 200);
   const saved = JSON.parse(readFileSync(storePath, "utf8")).slabResults.at(-1);
   assert.equal(saved.email, undefined);
-  assert.deepEqual(Object.keys(saved).sort(), ["cardId", "day", "estimate", "features", "grade", "grader", "holo", "modelVersion", "returnedOn", "sentOn", "soldFor", "tier", "certVerified"].sort());
+  assert.deepEqual(Object.keys(saved).sort(), ["cardId", "day", "estimate", "features", "grade", "grader", "holo", "modelVersion", "returnedOn", "sentOn", "soldFor", "tier", "certVerified", "attested"].sort());
 });
 
 test("accuracy waits for 30 results, then reports within-one and misses", async () => {
@@ -205,4 +205,23 @@ test("rate limits use the real IP: a faked X-Forwarded-For doesn't reset them", 
     last = (await j("/slab-results", { method: "POST", headers: { "x-forwarded-for": `10.0.0.${i}, 203.0.113.7` }, body: JSON.stringify({ grader: "PSA", grade: "9" }) })).status;
   }
   assert.equal(last, 429); // 5 a day without a sign-in
+});
+
+test("App Attest: off by default; bad attestations and reused challenges are refused", async () => {
+  assert.equal((await j("/attest/challenge")).status, 404);
+  process.env.APPLE_TEAM_ID = "ABCDE12345"; process.env.APP_BUNDLE_ID = "app.gemready.ios";
+  try {
+    assert.equal((await j("/config")).body.appAttest, true);
+    const a = await j("/anon", { method: "POST", body: JSON.stringify({}) });
+    const auth = { authorization: `Bearer ${a.body.token}` };
+    const { challenge } = (await j("/attest/challenge")).body;
+    const fake = { keyId: "abc", attestation: Buffer.from("not an apple attestation").toString("base64"), challenge };
+    assert.equal((await j("/attest/register", { method: "POST", headers: auth, body: JSON.stringify(fake) })).status, 400);
+    assert.equal((await j("/attest/register", { method: "POST", headers: auth, body: JSON.stringify(fake) })).status, 400); // challenge is single-use
+    process.env.SLAB_REQUIRE_ATTEST = "1";
+    const r = await j("/slab-results", { method: "POST", headers: { ...auth, "x-app-assertion": "Zm9v" }, body: JSON.stringify({ grader: "PSA", grade: "9" }) });
+    assert.equal(r.status, 403);
+  } finally {
+    delete process.env.APPLE_TEAM_ID; delete process.env.APP_BUNDLE_ID; delete process.env.SLAB_REQUIRE_ATTEST;
+  }
 });
